@@ -48,6 +48,7 @@
       <summary>
         <span class="person-name">{{ p.display_name }}</span>
         {% if labels.get(p.id) %}<span class="tag">{{ labels[p.id] }}</span>{% endif %}
+        {% if p.fixed_receiver_id %}<span class="tag">Match set</span>{% endif %}
         <span class="status {{ 'joined' if p.claimed else '' }}">{{ 'Joined' if p.claimed else 'Not yet' }}</span>
       </summary>
       <div class="stack person-body">
@@ -57,6 +58,17 @@
           <label for="rn-{{ p.id }}" class="sr-only">Rename {{ p.display_name }}</label>
           <input id="rn-{{ p.id }}" name="name" maxlength="40" value="{{ p.display_name }}">
           <button class="btn btn-outline-primary">Rename</button>
+        </form>
+        <form method="post" action="{{ url(base ~ '/people/' ~ p.id ~ '/match') }}" class="stack-sm">
+          <label for="m-{{ p.id }}">Always buys for</label>
+          <p class="fine">For when {{ p.display_name }} has already bought a gift. Re-draws keep this. Only you see it.</p>
+          <div class="row">
+            <select id="m-{{ p.id }}" name="receiver">
+              <option value="">Anyone (drawn at random)</option>
+              {% for q in people if q.id != p.id %}<option value="{{ q.id }}"{% if q.id == p.fixed_receiver_id %} selected{% endif %}>{{ q.display_name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-outline-primary">Save</button>
+          </div>
         </form>
         {% if p.claimed %}
         <form method="post" action="{{ url(base ~ '/people/' ~ p.id ~ '/reset') }}" class="stack-sm">

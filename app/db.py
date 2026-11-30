@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS participant(
   claimed_at TEXT,
   link_saved_at TEXT,
   created_at TEXT NOT NULL,
+  fixed_receiver_id INTEGER REFERENCES participant(id) ON DELETE SET NULL,
   UNIQUE(exchange_id, display_name COLLATE NOCASE));
 CREATE TABLE IF NOT EXISTS assignment(
   giver_id INTEGER PRIMARY KEY REFERENCES participant(id) ON DELETE CASCADE,
@@ -55,3 +56,9 @@ def init_schema(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(exchange)")}
     if "color" not in cols:
         conn.execute("ALTER TABLE exchange ADD COLUMN color TEXT NOT NULL DEFAULT 'green'")
+    # ...and before the organizer could set who someone always buys for.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(participant)")}
+    if "fixed_receiver_id" not in cols:
+        conn.execute(
+            "ALTER TABLE participant ADD COLUMN fixed_receiver_id INTEGER REFERENCES participant(id) ON DELETE SET NULL"
+        )

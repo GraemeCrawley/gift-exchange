@@ -35,6 +35,7 @@ class Participant:
     personal_token: str
     claimed: bool
     link_saved: bool
+    fixed_receiver_id: int | None = None  # organizer set who they always buy for
 
 
 @dataclass
@@ -86,6 +87,7 @@ def _participant(row) -> Participant | None:
         personal_token=row["personal_token"],
         claimed=row["claimed_at"] is not None,
         link_saved=row["link_saved_at"] is not None,
+        fixed_receiver_id=row["fixed_receiver_id"],
     )
 
 
@@ -280,9 +282,18 @@ def run_draw(conn, ex_id: int) -> None:
 
     with transaction(conn):
         people = list_participants(conn, ex_id)
+        names = {p.id: p.display_name for p in people}
+        fixed = {p.id: p.fixed_receiver_id for p in people if p.fixed_receiver_id in names}
+        for p in people:
+            r = p.fixed_receiver_id
+            if r in names and p.household and p.household == next(q.household for q in people if q.id == r):
+                raise ValidationError(
+                    f"{p.display_name} is set to buy for {names[r]}, but they're now in the same household. "
+                    f"Change {p.display_name}'s match or the households."
+                )
         try:
             labels = household_labels(people)  # so errors name the people, not a number
-            result = make_draw([(p.id, labels.get(p.id)) for p in people])
+            result = make_draw([(p.id, labels.get(p.id)) for p in people], fixed=fixed)
         except DrawImpossible as e:
             raise ValidationError(e.message) from None
         conn.execute(
@@ -293,6 +304,29 @@ def run_draw(conn, ex_id: int) -> None:
         # already on people's Home Screens keep working (opening one claims the name again).
         conn.execute("UPDATE participant SET claimed_at=NULL WHERE exchange_id=?", (ex_id,))
         conn.execute("UPDATE exchange SET draw_state='current' WHERE id=?", (ex_id,))
+
+
+def set_fixed_match(conn, ex_id: int, pid: int, receiver_id: int | None) -> None:
+    """Set (or clear, with None) who this person always buys for. Re-draws keep it."""
+    giver = _require_participant(conn, ex_id, pid)
+    with transaction(conn):
+        if receiver_id is not None:
+            receiver = _require_participant(conn, ex_id, receiver_id)
+            if receiver.id == giver.id:
+                raise ValidationError("Someone can't buy for themselves.")
+            if giver.household and giver.household == receiver.household:
+                raise ValidationError(f"{giver.display_name} and {receiver.display_name} are in the same household.")
+            other = conn.execute(
+                "SELECT display_name FROM participant WHERE exchange_id=? AND fixed_receiver_id=? AND id<>?",
+                (ex_id, receiver.id, giver.id),
+            ).fetchone()
+            if other:
+                raise ValidationError(f"{other[0]} is already set to buy for {receiver.display_name}.")
+        conn.execute("UPDATE participant SET fixed_receiver_id=? WHERE id=?", (receiver_id, giver.id))
+        if receiver_id is not None:
+            current = conn.execute("SELECT receiver_id FROM assignment WHERE giver_id=?", (giver.id,)).fetchone()
+            if current is None or current[0] != receiver_id:
+                _mark_stale(conn, ex_id)
 
 
 def mark_admin_link_saved(conn, ex_id: int) -> None:

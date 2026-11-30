@@ -13,11 +13,12 @@ MESSAGES = {
     "household": "Households saved.",
     "removed": "Removed.",
     "reset": "Claim reset. Their old link no longer works. Send them the new one below.",
+    "match": "Match saved. Re-draws will keep it.",
     "drawn": "Names drawn! Now share the group link.",
 }
 
 # Where on the page each action lands, so a phone doesn't jump back to the top.
-SPOTS = {"added": "add", "renamed": "people", "household": "people", "removed": "people", "reset": "people"}
+SPOTS = {"added": "add", "renamed": "people", "household": "people", "removed": "people", "reset": "people", "match": "people"}
 
 
 def _load(conn, token: str) -> repo.Exchange:
@@ -117,6 +118,18 @@ def remove(request: Request, token: str, pid: int, confirm: str = Form(""), conn
 @router.post("/people/{pid}/reset")
 def reset(request: Request, token: str, pid: int, conn=Depends(get_conn)):
     return _act(request, conn, token, lambda ex: repo.reset_claim(conn, ex.id, pid), "reset")
+
+
+@router.post("/people/{pid}/match")
+def match(request: Request, token: str, pid: int, receiver: str = Form(""), conn=Depends(get_conn)):
+    def action(ex):
+        try:
+            rid = int(receiver) if receiver else None
+        except ValueError:
+            raise LookupError(receiver) from None
+        repo.set_fixed_match(conn, ex.id, pid, rid)
+
+    return _act(request, conn, token, action, "match")
 
 
 @router.post("/draw")

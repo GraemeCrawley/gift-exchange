@@ -14,8 +14,13 @@ def _allowed(giver_house: str | None, receiver_house: str | None) -> bool:
     return giver_house is None or receiver_house is None or giver_house != receiver_house
 
 
-def make_draw(people: list[tuple[int, str | None]], rng: random.Random | None = None) -> dict[int, int]:
-    """Return {giver_id: receiver_id}: nobody draws themselves or their own household."""
+def make_draw(
+    people: list[tuple[int, str | None]], rng: random.Random | None = None, fixed: dict[int, int] | None = None
+) -> dict[int, int]:
+    """Return {giver_id: receiver_id}: nobody draws themselves or their own household.
+
+    fixed pairs (set by the organizer) are kept as they are; everyone else is drawn around them.
+    """
     rng = rng or random.SystemRandom()
     n = len(people)
     if n < 3:
@@ -30,10 +35,16 @@ def make_draw(people: list[tuple[int, str | None]], rng: random.Random | None = 
             )
 
     house = dict(people)
-    givers = [p for p, _ in people]
+    fixed = {g: r for g, r in (fixed or {}).items() if g in house and r in house}
+    if len(set(fixed.values())) != len(fixed):
+        raise DrawImpossible("Two people are set to buy for the same person. Change one of them.")
+    for g, r in fixed.items():
+        if g == r or not _allowed(house[g], house[r]):
+            raise DrawImpossible("Someone is set to buy for themselves or their own household. Change their match.")
+    givers = [p for p, _ in people if p not in fixed]
     rng.shuffle(givers)
-    result: dict[int, int] = {}
-    taken: set[int] = set()
+    result: dict[int, int] = dict(fixed)
+    taken: set[int] = set(fixed.values())
     steps = 0
 
     def solve(i: int) -> bool:
